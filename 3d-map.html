@@ -145,8 +145,14 @@
     .player-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
     .scrubber-wrap { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
     input[type="range"] { flex: 1; accent-color: #38bdf8; cursor: pointer; }
-    .player-btns { display: flex; gap: 6px; margin-top: 9px; align-items: center; }
-    .player-btns .btn { padding: 6px 10px; font-size: 11.5px; }
+    .player-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; align-items: center; }
+    .player-btns .btn { padding: 6px 9px; font-size: 11.5px; }
+    .speed-group {
+      display: inline-flex; background: rgba(255,255,255,0.07); border-radius: 8px; padding: 2px; gap: 2px;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .speed-group .btn { border: none; background: transparent; padding: 5px 8px; font-size: 11px; }
+    .speed-group .btn.active-spd { background: #0ea5e9; color: #fff; box-shadow: 0 0 8px rgba(14,165,233,0.5); }
 
     /* Clean Record Mode: hide sidebars & buttons, keep ONLY the Top-Center Live Telemetry Pill */
     body.record-mode .brand-card,
@@ -284,7 +290,11 @@
     </div>
     <div class="player-btns">
       <button class="btn drive" id="btnPlayPause">▶ 播放</button>
-      <button class="btn" id="btnSpeed">⚡ 1×</button>
+      <div class="speed-group" title="驾驶速度控制">
+        <button class="btn" id="btnSpdSlow">🐢 慢</button>
+        <button class="btn active-spd" id="btnSpdNormal">🚗 正常</button>
+        <button class="btn" id="btnSpdFast">⚡ 快</button>
+      </div>
       <button class="btn" id="btnFollow">📷 跟随: 开</button>
       <button class="btn" id="btnReset">↺ 重置</button>
     </div>
@@ -299,15 +309,29 @@
     const ROUTE_A_LEGS = ROADS_DATA.legs.filter(l => l.route === "A");
     const ROUTE_B_LEGS = ROADS_DATA.legs.filter(l => l.route === "B");
 
+    function haversineKm(lon1, lat1, lon2, lat2) {
+      const R = 6371, toRad = Math.PI / 180;
+      const dLat = (lat2 - lat1) * toRad, dLon = (lon2 - lon1) * toRad;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
     function flattenLegs(legs) {
       const pts = [];
-      let cumKm = 0;
+      let cumOfficialKm = 0;
+      let cumGeoKm = 0;
       legs.forEach((leg, legIdx) => {
         const c = leg.coords;
         const n = c.length;
+        // Precompute geodesic length of this leg so progress maps smoothly to real distance
+        const segGeo = [0];
+        for (let i = 1; i < n; i++) {
+          segGeo.push(segGeo[i - 1] + haversineKm(c[i - 1][0], c[i - 1][1], c[i][0], c[i][1]));
+        }
+        const legGeoTotal = Math.max(0.01, segGeo[n - 1]);
         for (let i = 0; i < n; i++) {
           if (legIdx > 0 && i === 0) continue;
-          const frac = n > 1 ? i / (n - 1) : 1;
+          const frac = segGeo[i] / legGeoTotal;
           pts.push({
             lon: c[i][0],
             lat: c[i][1],
@@ -317,12 +341,44 @@
             to: leg.to,
             legKm: leg.km,
             legMin: leg.min,
-            cumKm: cumKm + leg.km * frac
+            cumKm: cumOfficialKm + leg.km * frac,
+            geoKm: cumGeoKm + segGeo[i]
           });
         }
-        cumKm += leg.km;
+        cumOfficialKm += leg.km;
+        cumGeoKm += legGeoTotal;
       });
-      return { pts, totalKm: Math.round(cumKm * 10) / 10, totalMin: legs.reduce((s, l) => s + l.min, 0) };
+      return {
+        pts,
+        totalKm: Math.round(cumOfficialKm * 10) / 10,
+        totalGeoKm: Math.max(0.1, cumGeoKm),
+        totalMin: legs.reduce((s, l) => s + l.min, 0)
+      };
+    }
+
+    function sampleTrackAtGeoKm(geoKm) {
+      const pts = track.pts;
+      if (!pts.length) return null;
+      if (geoKm <= 0) return { idx: 0, lon: pts[0].lon, lat: pts[0].lat, pt: pts[0], heading: pts.length > 1 ? bearingBetween(pts[0], pts[1]) : 0 };
+      const last = pts.length - 1;
+      if (geoKm >= track.totalGeoKm) return { idx: last, lon: pts[last].lon, lat: pts[last].lat, pt: pts[last], heading: last > 0 ? bearingBetween(pts[last - 1], pts[last]) : 0 };
+      // Binary search for segment containing geoKm
+      let lo = 0, hi = last;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid].geoKm <= geoKm) lo = mid; else hi = mid;
+      }
+      const p0 = pts[lo], p1 = pts[hi];
+      const span = Math.max(1e-6, p1.geoKm - p0.geoKm);
+      const frac = Math.max(0, Math.min(1, (geoKm - p0.geoKm) / span));
+      const lon = p0.lon + (p1.lon - p0.lon) * frac;
+      const lat = p0.lat + (p1.lat - p0.lat) * frac;
+      // Smooth look-ahead (~0.6 km) for stable heading arrow
+      let lk = hi;
+      while (lk < last && pts[lk].geoKm - geoKm < 0.6) lk++;
+      const heading = bearingBetween({ lon, lat }, pts[lk]);
+      const cumKm = p0.cumKm + (p1.cumKm - p0.cumKm) * frac;
+      return { idx: lo, lon, lat, pt: p0, cumKm, heading };
     }
 
     function bearingBetween(p1, p2) {
@@ -409,16 +465,18 @@
       }
     });
 
-    // State
+    // State (distance-based for silky uniform driving speed across curves, bridges & ferries!)
     let routeMode = 'both'; // 'A' | 'B' | 'both' | 'leg'
     let activeLegs = ROADS_DATA.legs;
     let track = flattenLegs(activeLegs);
-    let progress = 0; // 0 .. track.pts.length - 1
+    let drivenGeoKm = 0; // 0 .. track.totalGeoKm
     let isPlaying = false;
-    let speedMult = 1;
+    let speedMult = 1.0; // Slow=0.45, Normal=1.0, Fast=2.4
     let followCam = true;
     let rafId = null;
     let lastTs = 0;
+    let lastTrailUpdateTs = 0;
+    let camLon = null, camLat = null, smoothHeading = null;
     let carMarker = null;
     let carEl = null;
     let carBadge = null;
@@ -486,35 +544,37 @@
       document.getElementById('listKm').textContent = `${track.totalKm.toLocaleString()} km · ${fmtDur(track.totalMin)}`;
     }
 
-    function renderCarAtProgress(idxFloat, moveCam = false) {
-      if (!track.pts.length || !carMarker) return;
-      const maxIdx = track.pts.length - 1;
-      const clamped = Math.max(0, Math.min(maxIdx, idxFloat));
-      const i0 = Math.floor(clamped);
-      const i1 = Math.min(maxIdx, i0 + 1);
-      const frac = clamped - i0;
-      const p0 = track.pts[i0];
-      const p1 = track.pts[i1];
-      const lon = p0.lon + (p1.lon - p0.lon) * frac;
-      const lat = p0.lat + (p1.lat - p0.lat) * frac;
-      const heading = i1 > i0 ? bearingBetween(p0, p1) : 0;
+    function renderCarAtGeoKm(geoKm, dt = 0.016, moveCam = false, forceTrail = false) {
+      const s = sampleTrackAtGeoKm(geoKm);
+      if (!s || !carMarker) return;
+      const { idx, lon, lat, pt: p0, heading } = s;
+      const curCumKm = s.cumKm !== undefined ? s.cumKm : p0.cumKm;
 
       carMarker.setLngLat([lon, lat]);
 
-      // Rotate directional arrow smoothly to face highway heading
+      // Smooth angular interpolation for heading arrow (zero jitter on tight hairpins!)
+      if (smoothHeading === null) smoothHeading = heading;
+      let diff = ((heading - smoothHeading + 540) % 360) - 180;
+      smoothHeading = (smoothHeading + diff * Math.min(1, dt * 10) + 360) % 360;
+
       const iconEl = carEl.querySelector('#carIcon');
       const isFerry = p0.mode === 'ferry';
       iconEl.textContent = isFerry ? '⛴️' : '🚗';
       carBadge.className = 'car-badge' + (isFerry ? ' ferry' : (p0.route === 'B' ? ' routeB' : ''));
-      // Rotate badge arrow relative to current map bearing!
-      const relHeading = heading - map.getBearing();
+      const relHeading = smoothHeading - map.getBearing();
       carEl.querySelector('#carArrow').style.transform = `translateX(-50%) rotate(${relHeading}deg)`;
       carEl.querySelector('#carArrow').style.transformOrigin = '50% 25px';
 
-      // Draw glowing progress trail behind the car
-      const trailCoords = track.pts.slice(0, i0 + 1).map(p => [p.lon, p.lat]);
-      trailCoords.push([lon, lat]);
-      if (map.getSource('driven-trail')) {
+      // Throttle & decimate trail updates (~15Hz) so WebGL stays buttery 60fps even on 10,000-pt loops!
+      const now = performance.now();
+      if ((forceTrail || now - lastTrailUpdateTs > 65) && map.getSource('driven-trail')) {
+        lastTrailUpdateTs = now;
+        const step = idx > 800 ? 4 : (idx > 300 ? 2 : 1);
+        const trailCoords = [];
+        for (let k = 0; k <= idx; k += step) {
+          trailCoords.push([track.pts[k].lon, track.pts[k].lat]);
+        }
+        trailCoords.push([lon, lat]);
         map.getSource('driven-trail').setData({
           type: 'Feature',
           geometry: { type: 'LineString', coordinates: trailCoords }
@@ -524,10 +584,11 @@
       // Update Top-Center Live Telemetry Pill ("A") + Bottom-Right Player HUD
       const aNode = ROADS_DATA.nodes[p0.from];
       const bNode = ROADS_DATA.nodes[p0.to];
-      const pct = Math.round((clamped / Math.max(1, maxIdx)) * 100);
-      document.getElementById('scrubber').value = Math.round((clamped / Math.max(1, maxIdx)) * 1000);
+      const fracTotal = Math.max(0, Math.min(1, geoKm / track.totalGeoKm));
+      const pct = Math.round(fracTotal * 100);
+      document.getElementById('scrubber').value = Math.round(fracTotal * 1000);
       document.getElementById('pPct').textContent = `${pct}%`;
-      document.getElementById('pStats').textContent = `${p0.cumKm.toFixed(1)} / ${track.totalKm} km`;
+      document.getElementById('pStats').textContent = `${curCumKm.toFixed(1)} / ${track.totalKm} km`;
 
       const pill = document.getElementById('pPill');
       pill.textContent = isFerry ? `⛴️ 渡轮 · ${p0.legKm} km` : `🚗 Route ${p0.route} · ${p0.legKm} km (${fmtDur(p0.legMin)})`;
@@ -543,11 +604,20 @@
       teleBadge.className = 'tele-badge' + (isFerry ? ' ferry' : (p0.route === 'B' ? ' b' : ''));
       teleBadge.textContent = isFerry ? '⛴️ Ferry 渡轮' : `🚗 Route ${p0.route}`;
       document.getElementById('teleMetric').textContent = `${p0.legKm} km · ${fmtDur(p0.legMin)}`;
-      document.getElementById('teleRoute').textContent = `${aNode.zh} → ${bNode.zh} · ${p0.cumKm.toFixed(1)} / ${track.totalKm} km (${pct}%)`;
+      document.getElementById('teleRoute').textContent = `${aNode.zh} → ${bNode.zh} · ${curCumKm.toFixed(1)} / ${track.totalKm} km (${pct}%)`;
 
+      // Smooth damped camera tracking via jumpTo (NEVER fights easeTo animations!)
       if (moveCam && followCam) {
-        const targetZoom = routeMode === 'leg' ? 10.6 : 9.6;
-        map.easeTo({ center: [lon, lat], zoom: targetZoom, pitch: 62, duration: 220, easing: t => t });
+        if (camLon === null) { camLon = lon; camLat = lat; }
+        const alpha = 1 - Math.exp(-dt * 5.2);
+        camLon += (lon - camLon) * alpha;
+        camLat += (lat - camLat) * alpha;
+        const targetZoom = routeMode === 'leg' ? 10.2 : 9.3;
+        const curZ = map.getZoom();
+        const nextZ = curZ + (targetZoom - curZ) * Math.min(1, dt * 2.5);
+        const curP = map.getPitch();
+        const nextP = curP + (58 - curP) * Math.min(1, dt * 2.5);
+        map.jumpTo({ center: [camLon, camLat], zoom: nextZ, pitch: nextP });
       }
     }
 
@@ -556,34 +626,46 @@
       routeMode = mode;
       activeLegs = customLegs || (mode === 'A' ? ROUTE_A_LEGS : mode === 'B' ? ROUTE_B_LEGS : ROADS_DATA.legs);
       track = flattenLegs(activeLegs);
-      progress = 0;
+      drivenGeoKm = 0;
+      camLon = null; camLat = null; smoothHeading = null;
       updateRouteVisibility();
-      renderCarAtProgress(0, false);
-      if (autoFit) fitLegs(activeLegs, mode === 'leg' ? 58 : 48);
+      renderCarAtGeoKm(0, 0.016, false, true);
+      if (autoFit) fitLegs(activeLegs, mode === 'leg' ? 56 : 48);
     }
 
     function startDrive() {
-      if (progress >= track.pts.length - 1) progress = 0;
+      if (drivenGeoKm >= track.totalGeoKm - 0.05) drivenGeoKm = 0;
+      const startSample = sampleTrackAtGeoKm(drivenGeoKm);
+      const curCenter = map.getCenter();
+      camLon = curCenter.lng;
+      camLat = curCenter.lat;
+      if (startSample && followCam) {
+        // Gentle initial recenter so camera glides smoothly onto the car
+        camLon = curCenter.lng + (startSample.lon - curCenter.lng) * 0.25;
+        camLat = curCenter.lat + (startSample.lat - curCenter.lat) * 0.25;
+      }
       isPlaying = true;
       lastTs = performance.now();
       document.getElementById('btnPlayPause').textContent = '⏸ 暂停';
 
-      // Base duration: ~14s for single leg, ~26s for Route A/B, ~40s for full Two Ways loop
-      const baseSeconds = routeMode === 'leg' ? 13 : (routeMode === 'both' ? 38 : 24);
-      const ptsPerSec = track.pts.length / baseSeconds;
+      // Constant real-world map speed (km/sec at Normal 1.0x):
+      // Single leg (~50-150km) takes ~12-18s; Route A/B (~600-700km) takes ~30s; Full loop (~1294km) takes ~48s
+      const kmPerSec = routeMode === 'leg'
+        ? Math.max(4.5, track.totalGeoKm / 14)
+        : (routeMode === 'both' ? track.totalGeoKm / 46 : track.totalGeoKm / 28);
 
       function tick(now) {
         if (!isPlaying) return;
-        const dt = Math.min(0.1, (now - lastTs) / 1000);
+        const dt = Math.min(0.06, Math.max(0.001, (now - lastTs) / 1000));
         lastTs = now;
-        progress += dt * ptsPerSec * speedMult;
-        if (progress >= track.pts.length - 1) {
-          progress = track.pts.length - 1;
-          renderCarAtProgress(progress, true);
+        drivenGeoKm += dt * kmPerSec * speedMult;
+        if (drivenGeoKm >= track.totalGeoKm) {
+          drivenGeoKm = track.totalGeoKm;
+          renderCarAtGeoKm(drivenGeoKm, dt, true, true);
           pauseDrive();
           return;
         }
-        renderCarAtProgress(progress, true);
+        renderCarAtGeoKm(drivenGeoKm, dt, true, false);
         rafId = requestAnimationFrame(tick);
       }
       rafId = requestAnimationFrame(tick);
@@ -733,13 +815,15 @@
       if (isPlaying) pauseDrive(); else startDrive();
     });
 
-    const speeds = [1, 2, 4];
-    let spIdx = 0;
-    document.getElementById('btnSpeed').addEventListener('click', () => {
-      spIdx = (spIdx + 1) % speeds.length;
-      speedMult = speeds[spIdx];
-      document.getElementById('btnSpeed').textContent = `⚡ ${speedMult}×`;
-    });
+    function setSpeed(mult, activeId) {
+      speedMult = mult;
+      ['btnSpdSlow', 'btnSpdNormal', 'btnSpdFast'].forEach(id => {
+        document.getElementById(id).classList.toggle('active-spd', id === activeId);
+      });
+    }
+    document.getElementById('btnSpdSlow').addEventListener('click', () => setSpeed(0.45, 'btnSpdSlow'));
+    document.getElementById('btnSpdNormal').addEventListener('click', () => setSpeed(1.0, 'btnSpdNormal'));
+    document.getElementById('btnSpdFast').addEventListener('click', () => setSpeed(2.4, 'btnSpdFast'));
 
     document.getElementById('btnFollow').addEventListener('click', () => {
       followCam = !followCam;
@@ -748,16 +832,19 @@
 
     document.getElementById('btnReset').addEventListener('click', () => {
       pauseDrive();
-      progress = 0;
-      renderCarAtProgress(0, false);
+      drivenGeoKm = 0;
+      camLon = null; camLat = null; smoothHeading = null;
+      renderCarAtGeoKm(0, 0.016, false, true);
       fitLegs(activeLegs, 48);
     });
 
     document.getElementById('scrubber').addEventListener('input', e => {
       pauseDrive();
       const frac = parseInt(e.target.value, 10) / 1000;
-      progress = frac * (track.pts.length - 1);
-      renderCarAtProgress(progress, followCam);
+      drivenGeoKm = frac * track.totalGeoKm;
+      const s = sampleTrackAtGeoKm(drivenGeoKm);
+      if (s) { camLon = s.lon; camLat = s.lat; }
+      renderCarAtGeoKm(drivenGeoKm, 0.05, followCam, true);
     });
 
     // 1-Click WebM Recorder for CapCut Pro!
@@ -788,8 +875,9 @@
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       };
       document.body.classList.add('record-mode');
-      progress = 0;
-      renderCarAtProgress(0, false);
+      drivenGeoKm = 0;
+      camLon = null; camLat = null; smoothHeading = null;
+      renderCarAtGeoKm(0, 0.016, false, true);
       recorder.start();
       btn.classList.add('recording');
       btn.textContent = '⏹ 停止录制';
