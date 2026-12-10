@@ -197,7 +197,42 @@
     body.record-mode .brand-card,
     body.record-mode .toolbar,
     body.record-mode .sidebar,
-    body.record-mode .player-card { opacity: 0; pointer-events: none; }
+    body.record-mode .player-card,
+    body.record-mode .cam-gimbal { opacity: 0; pointer-events: none; }
+
+    /* Floating 3D Camera Gimbal Pad (Right side above Player Card) */
+    .cam-gimbal {
+      position: absolute; right: 14px; bottom: 204px; z-index: 10;
+      background: var(--glass); backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border); border-radius: 13px; padding: 9px 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+      display: flex; flex-direction: column; gap: 6px; width: 174px;
+      transition: opacity 0.35s ease;
+    }
+    .gimbal-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 10.5px; font-weight: 700; color: var(--gold); letter-spacing: 0.3px;
+    }
+    .gimbal-readout { font-size: 10px; color: #7dd3fc; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .gimbal-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    }
+    .gbtn {
+      appearance: none; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.07);
+      color: var(--text); font-size: 12px; font-weight: 700; height: 28px; border-radius: 7px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: all 0.14s ease; user-select: none;
+    }
+    .gbtn:hover { background: rgba(255,255,255,0.18); }
+    .gbtn:active { transform: scale(0.94); background: rgba(56,189,248,0.3); }
+    .gbtn.active { background: rgba(56, 189, 248, 0.28); border-color: rgba(56, 189, 248, 0.75); color: #e0f2fe; }
+    .gbtn.orbit-on { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #7dd3fc; color: #fff; }
+    .gimbal-wide {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    }
+    .gimbal-wide .gbtn { font-size: 10.5px; padding: 0 6px; gap: 3px; }
+    body.orbit-drag-active #map canvas { cursor: grab !important; }
+    body.orbit-drag-active.orbit-dragging #map canvas { cursor: grabbing !important; }
     body.record-mode .top-bar { justify-content: center; }
     body.record-mode .top-telemetry { opacity: 1; }
     .exit-record {
@@ -238,7 +273,7 @@
         <h1 id="brandTitle">🇳🇴 2611 挪威自驾・3D 地形驾驶路线</h1>
         <div class="sub" id="topSub">
           <span id="brandSubText">去程 711 km · 回程 583 km · 共 1,294 km</span>
-          <span class="sync-tag">Synced 10.12.26 (23:02)</span>
+          <span class="sync-tag">Synced 10.12.26 (23:10)</span>
         </div>
       </div>
     </div>
@@ -341,6 +376,29 @@
       <span id="kbdCap">WebGL 全元素可录制</span>
     </div>
   </section>
+
+  <!-- Floating 3D Camera Gimbal Control Pad -->
+  <div class="cam-gimbal" id="camGimbal">
+    <div class="gimbal-head">
+      <span id="gimbalTitle">🎥 3D 视角云台</span>
+      <span class="gimbal-readout" id="gimbalReadout">52° · -10°</span>
+    </div>
+    <div class="gimbal-grid">
+      <button class="gbtn" id="btnZoomOut" title="拉远 / Zoom Out">－</button>
+      <button class="gbtn" id="btnTiltUp" title="压低仰视山峰 / Tilt Lower Horizon">⬆</button>
+      <button class="gbtn" id="btnZoomIn" title="拉近 / Zoom In">＋</button>
+      <button class="gbtn" id="btnTurnLeft" title="向左旋转视角 / Turn Left">↺</button>
+      <button class="gbtn" id="btnCamNorth" title="回正北向 / Reset North">🧭</button>
+      <button class="gbtn" id="btnTurnRight" title="向右旋转视角 / Turn Right">↻</button>
+      <button class="gbtn" id="btnPitchFlat" title="高空俯视 / Top-Down">🗺</button>
+      <button class="gbtn" id="btnTiltDown" title="抬高俯视 / Tilt Higher">⬇</button>
+      <button class="gbtn" id="btnPitchLow" title="低空平视 / Skyline">🏔</button>
+    </div>
+    <div class="gimbal-wide">
+      <button class="gbtn" id="btnOrbitDrag" title="开启后左键拖动即可左右旋转与上下俯仰">🖱️ 旋转拖动</button>
+      <button class="gbtn" id="btnOrbit360" title="围绕当前点 360° 电影环绕">🌀 360°环绕</button>
+    </div>
+  </div>
 
   <button class="exit-record" id="btnExitRecord">退出纯净模式 (ESC)</button>
   <div class="toast" id="toast"></div>
@@ -531,6 +589,11 @@
     let lastTrailUpdateTs = 0;
     let lastElevUpdateTs = 0;
     let camLon = null, camLat = null, camBearing = null, smoothHeading = null;
+    let userPitch = null, userZoom = null, userBearingOffset = 0;
+    let orbitDragMode = false;
+    let isOrbiting360 = false;
+    let orbit360Raf = null;
+    let orbit360LastTs = 0;
     let activePopup = null;
     let toastTimer = null;
 
@@ -559,7 +622,14 @@
         nextLeg: (km, dur) => `下一段 ${km} km · ${dur}`,
         popupNext: (km, dur) => `下一段：${km} km · ${dur}`,
         popupPrev: (km, dur) => `到达段：${km} km · ${dur}`,
-        driveFrom: '🚗 从此出发', driveTo: '🏁 驾驶到此',
+        driveFrom: '🚗 从此出发', driveTo: '🏁 驾驶到此', driveOrbit: '🌀 360° 环绕',
+        gimbalTitle: '🎥 3D 视角云台',
+        orbitDrag: '🖱️ 旋转拖动', orbitDragOn: '🖱️ 旋转中',
+        orbit360: '🌀 360°环绕', orbit360Stop: '⏹ 停止环绕',
+        toastOrbitDragOn: '🖱️ 已开启左键旋转：左右拖转视角，上下拖调高低',
+        toastOrbitDragOff: '🖐️ 已恢复左键平移地图（右键仍可旋转/俯仰）',
+        toastOrbit360On: '🌀 360° 电影环绕已开启（点击或拖动可随时停止）',
+        toastCamReset: '🧭 视角已回正默认角度',
         spdSlow: '🎬 电影', spdNormal: '🚗 正常', spdFast: '⚡ 快',
         camChase: '🎬 电影跟随', camNorth: '🧭 北向跟随', camFree: '✋ 自由视角',
         reset: '↺ 重置',
@@ -593,7 +663,14 @@
         nextLeg: (km, dur) => `Next ${km} km · ${dur}`,
         popupNext: (km, dur) => `Next leg: ${km} km · ${dur}`,
         popupPrev: (km, dur) => `Arrival leg: ${km} km · ${dur}`,
-        driveFrom: '🚗 Drive From Here', driveTo: '🏁 Drive Here',
+        driveFrom: '🚗 Drive From Here', driveTo: '🏁 Drive Here', driveOrbit: '🌀 360° Orbit',
+        gimbalTitle: '🎥 3D Camera Gimbal',
+        orbitDrag: '🖱️ Orbit Drag', orbitDragOn: '🖱️ Orbiting',
+        orbit360: '🌀 360° Orbit', orbit360Stop: '⏹ Stop Orbit',
+        toastOrbitDragOn: '🖱️ Orbit Drag ON: Left-drag Left/Right to turn, Up/Down to tilt',
+        toastOrbitDragOff: '🖐️ Pan Mode restored (Right-drag or Ctrl+drag still rotates)',
+        toastOrbit360On: '🌀 360° Scenic Orbit started (click or drag to stop)',
+        toastCamReset: '🧭 Camera perspective reset',
         spdSlow: '🎬 Cinematic', spdNormal: '🚗 Normal', spdFast: '⚡ Fast',
         camChase: '🎬 Chase Cam', camNorth: '🧭 North-Up', camFree: '✋ Free Cam',
         reset: '↺ Reset',
@@ -782,6 +859,7 @@
         <div class="popup-actions">
           ${idx < ORDERED_NODE_IDS.length - 1 ? `<button class="btn drive" id="popDriveFrom">${t.driveFrom}</button>` : ''}
           ${idx > 0 ? `<button class="btn" id="popDriveTo">${t.driveTo}</button>` : ''}
+          <button class="btn" id="popOrbit">${t.driveOrbit}</button>
         </div>
       `;
       activePopup = new maplibregl.Popup({ offset: 22, closeOnClick: true })
@@ -793,6 +871,7 @@
         const bFrom = document.getElementById('popDriveFrom');
         if (bFrom) bFrom.onclick = () => {
           activePopup.remove();
+          stopOrbit360();
           document.getElementById('selFrom').value = String(idx);
           document.getElementById('selTo').value = String(Math.min(idx + 1, ORDERED_NODE_IDS.length - 1));
           setRouteMode('leg', ROADS_DATA.legs.slice(idx, idx + 1), true);
@@ -801,10 +880,17 @@
         const bTo = document.getElementById('popDriveTo');
         if (bTo) bTo.onclick = () => {
           activePopup.remove();
+          stopOrbit360();
           document.getElementById('selFrom').value = String(Math.max(0, idx - 1));
           document.getElementById('selTo').value = String(idx);
           setRouteMode('leg', ROADS_DATA.legs.slice(idx - 1, idx), true);
           setTimeout(() => startDrive(), 700);
+        };
+        const bOrb = document.getElementById('popOrbit');
+        if (bOrb) bOrb.onclick = () => {
+          activePopup.remove();
+          map.flyTo({ center: [n.lon, n.lat], zoom: 11.8, pitch: 68, duration: 900 });
+          setTimeout(() => startOrbit360(), 950);
         };
       }, 20);
     }
@@ -949,15 +1035,17 @@
       document.getElementById('teleMetric').textContent = `${p0.legKm} km · ${fmtDur(p0.legMin)}`;
       document.getElementById('teleRoute').textContent = `${aMain} → ${bMain} · ${curCumKm.toFixed(1)} / ${track.totalKm} km (${pct}%)`;
 
-      // Smooth damped camera tracking via jumpTo (ultra-silky DJI gimbal feel in Cinematic mode!)
+      // Smooth damped camera tracking via jumpTo (respects manual mouse pitch/zoom/bearing tweaks!)
       if (moveCam && camMode !== 'free') {
         if (camLon === null) { camLon = lon; camLat = lat; camBearing = map.getBearing(); }
         const posRate = isCinematic ? 2.6 : 5.0;
         const alpha = 1 - Math.exp(-dt * posRate);
         camLon += (lon - camLon) * alpha;
         camLat += (lat - camLat) * alpha;
-        const targetZoom = (routeMode === 'leg' ? 10.4 : 9.4) + (isCinematic ? 0.55 : 0);
-        const targetPitch = camMode === 'chase' ? (isCinematic ? 67 : 63) : (isCinematic ? 60 : 56);
+        const defaultZoom = (routeMode === 'leg' ? 10.4 : 9.4) + (isCinematic ? 0.55 : 0);
+        const defaultPitch = camMode === 'chase' ? (isCinematic ? 67 : 63) : (isCinematic ? 60 : 56);
+        const targetZoom = userZoom !== null ? userZoom : defaultZoom;
+        const targetPitch = userPitch !== null ? userPitch : defaultPitch;
         const zpRate = isCinematic ? 1.4 : 2.4;
         const curZ = map.getZoom();
         const nextZ = curZ + (targetZoom - curZ) * (1 - Math.exp(-dt * zpRate));
@@ -967,8 +1055,9 @@
         let nextB = map.getBearing();
         if (camMode === 'chase') {
           if (camBearing === null) camBearing = nextB;
+          const desiredBearing = (smoothHeading + userBearingOffset + 360) % 360;
           const bRate = isCinematic ? 0.62 : 1.15;
-          const bDiff = ((smoothHeading - camBearing + 540) % 360) - 180;
+          const bDiff = ((desiredBearing - camBearing + 540) % 360) - 180;
           camBearing = (camBearing + bDiff * (1 - Math.exp(-dt * bRate)) + 360) % 360;
           nextB = camBearing;
         }
@@ -989,6 +1078,7 @@
     }
 
     function startDrive() {
+      stopOrbit360();
       if (drivenGeoKm >= track.totalGeoKm - 0.05) drivenGeoKm = 0;
       const startSample = sampleTrackAtGeoKm(drivenGeoKm);
       const curCenter = map.getCenter();
@@ -1125,6 +1215,9 @@
       document.getElementById('btnReset').textContent = t.reset;
       document.getElementById('kbdKeys').textContent = t.kbdKeys;
       document.getElementById('kbdCap').textContent = t.kbdCap;
+      document.getElementById('gimbalTitle').textContent = t.gimbalTitle;
+      document.getElementById('btnOrbitDrag').textContent = orbitDragMode ? t.orbitDragOn : t.orbitDrag;
+      document.getElementById('btnOrbit360').textContent = isOrbiting360 ? t.orbit360Stop : t.orbit360;
 
       document.getElementById('btnLangZh').classList.toggle('active-layer', lang === 'zh');
       document.getElementById('btnLangEn').classList.toggle('active-layer', lang === 'en');
@@ -1352,8 +1445,10 @@
 
     document.getElementById('btnReset').addEventListener('click', () => {
       pauseDrive();
+      stopOrbit360();
       drivenGeoKm = 0;
       camLon = null; camLat = null; camBearing = null; smoothHeading = null;
+      userPitch = null; userZoom = null; userBearingOffset = 0;
       renderCarAtGeoKm(0, 0.016, false, true);
       fitLegs(activeLegs, 48);
     });
@@ -1412,6 +1507,179 @@
       btn.textContent = T().stopRec;
       showToast(T().toastRecStart);
       startDrive();
+    });
+
+    // === Advanced 3D Camera Gimbal, Left-Drag Mouse Orbit & 360° Scenic Fly-Around ===
+    function updateGimbalReadout() {
+      const el = document.getElementById('gimbalReadout');
+      if (el) el.textContent = `${Math.round(map.getPitch())}° · ${Math.round(map.getBearing())}°`;
+    }
+    map.on('move', updateGimbalReadout);
+
+    // Respect user's manual zoom/pitch/rotate during driving so map never fights the mouse
+    map.on('zoomend', e => { if (e.originalEvent && isPlaying) userZoom = map.getZoom(); });
+    map.on('pitchend', e => { if (e.originalEvent && isPlaying) userPitch = map.getPitch(); });
+    map.on('rotateend', e => {
+      if (e.originalEvent && isPlaying && camMode === 'chase' && smoothHeading !== null) {
+        camBearing = map.getBearing();
+        userBearingOffset = ((camBearing - smoothHeading + 540) % 360) - 180;
+      }
+    });
+
+    function startOrbit360() {
+      pauseDrive();
+      if (isOrbiting360) return;
+      isOrbiting360 = true;
+      orbit360LastTs = performance.now();
+      const btn = document.getElementById('btnOrbit360');
+      btn.classList.add('orbit-on');
+      btn.textContent = T().orbit360Stop;
+      showToast(T().toastOrbit360On);
+      function step(now) {
+        if (!isOrbiting360) return;
+        const dt = Math.min(0.06, Math.max(0.001, (now - orbit360LastTs) / 1000));
+        orbit360LastTs = now;
+        map.jumpTo({ bearing: (map.getBearing() + dt * 14) % 360 });
+        orbit360Raf = requestAnimationFrame(step);
+      }
+      orbit360Raf = requestAnimationFrame(step);
+    }
+
+    function stopOrbit360() {
+      if (!isOrbiting360) return;
+      isOrbiting360 = false;
+      if (orbit360Raf) { cancelAnimationFrame(orbit360Raf); orbit360Raf = null; }
+      const btn = document.getElementById('btnOrbit360');
+      if (btn) {
+        btn.classList.remove('orbit-on');
+        btn.textContent = T().orbit360;
+      }
+    }
+
+    // Left-Click Orbit Drag Mode: drag Left/Right to turn perspective, Up/Down to raise/lower angle!
+    let isLeftOrbiting = false, orbStartX = 0, orbStartY = 0, orbStartBearing = 0, orbStartPitch = 0;
+    function setOrbitDragMode(on) {
+      orbitDragMode = Boolean(on);
+      if (orbitDragMode) {
+        map.dragPan.disable();
+        document.body.classList.add('orbit-drag-active');
+        showToast(T().toastOrbitDragOn);
+      } else {
+        map.dragPan.enable();
+        document.body.classList.remove('orbit-drag-active', 'orbit-dragging');
+        showToast(T().toastOrbitDragOff);
+      }
+      const btn = document.getElementById('btnOrbitDrag');
+      btn.classList.toggle('active', orbitDragMode);
+      btn.textContent = orbitDragMode ? T().orbitDragOn : T().orbitDrag;
+    }
+
+    const canvasEl = map.getCanvas();
+    canvasEl.addEventListener('mousedown', e => {
+      if (isOrbiting360) stopOrbit360();
+      if (!orbitDragMode || e.button !== 0) return;
+      isLeftOrbiting = true;
+      orbStartX = e.clientX;
+      orbStartY = e.clientY;
+      orbStartBearing = map.getBearing();
+      orbStartPitch = map.getPitch();
+      document.body.classList.add('orbit-dragging');
+    });
+    window.addEventListener('mousemove', e => {
+      if (!isLeftOrbiting) return;
+      const dx = e.clientX - orbStartX;
+      const dy = e.clientY - orbStartY;
+      const nextBearing = orbStartBearing + dx * 0.36;
+      const nextPitch = Math.max(0, Math.min(82, orbStartPitch - dy * 0.28));
+      map.jumpTo({ bearing: nextBearing, pitch: nextPitch });
+      if (isPlaying) {
+        userPitch = nextPitch;
+        if (camMode === 'chase' && smoothHeading !== null) {
+          camBearing = nextBearing;
+          userBearingOffset = ((nextBearing - smoothHeading + 540) % 360) - 180;
+        }
+      }
+    });
+    window.addEventListener('mouseup', () => {
+      if (!isLeftOrbiting) return;
+      isLeftOrbiting = false;
+      document.body.classList.remove('orbit-dragging');
+    });
+
+    // Helper for smooth click-or-hold gimbal buttons
+    function bindGimbalHold(btnId, onStep) {
+      const btn = document.getElementById(btnId);
+      let holdTimer = null;
+      const start = e => {
+        e.preventDefault();
+        stopOrbit360();
+        onStep();
+        holdTimer = setInterval(onStep, 55);
+      };
+      const end = () => { if (holdTimer) { clearInterval(holdTimer); holdTimer = null; } };
+      btn.addEventListener('mousedown', start);
+      btn.addEventListener('touchstart', start, { passive: false });
+      window.addEventListener('mouseup', end);
+      window.addEventListener('touchend', end);
+      btn.addEventListener('mouseleave', end);
+    }
+
+    bindGimbalHold('btnTurnLeft', () => {
+      const b = map.getBearing() - 6;
+      map.jumpTo({ bearing: b });
+      if (isPlaying && camMode === 'chase' && smoothHeading !== null) {
+        camBearing = b;
+        userBearingOffset = ((b - smoothHeading + 540) % 360) - 180;
+      }
+    });
+    bindGimbalHold('btnTurnRight', () => {
+      const b = map.getBearing() + 6;
+      map.jumpTo({ bearing: b });
+      if (isPlaying && camMode === 'chase' && smoothHeading !== null) {
+        camBearing = b;
+        userBearingOffset = ((b - smoothHeading + 540) % 360) - 180;
+      }
+    });
+    bindGimbalHold('btnTiltUp', () => {
+      const p = Math.min(82, map.getPitch() + 4);
+      map.jumpTo({ pitch: p });
+      if (isPlaying) userPitch = p;
+    });
+    bindGimbalHold('btnTiltDown', () => {
+      const p = Math.max(0, map.getPitch() - 4);
+      map.jumpTo({ pitch: p });
+      if (isPlaying) userPitch = p;
+    });
+    bindGimbalHold('btnZoomIn', () => {
+      const z = Math.min(16, map.getZoom() + 0.25);
+      map.jumpTo({ zoom: z });
+      if (isPlaying) userZoom = z;
+    });
+    bindGimbalHold('btnZoomOut', () => {
+      const z = Math.max(4, map.getZoom() - 0.25);
+      map.jumpTo({ zoom: z });
+      if (isPlaying) userZoom = z;
+    });
+
+    document.getElementById('btnPitchFlat').addEventListener('click', () => {
+      stopOrbit360();
+      userPitch = isPlaying ? 15 : null;
+      map.easeTo({ pitch: 15, duration: 550 });
+    });
+    document.getElementById('btnPitchLow').addEventListener('click', () => {
+      stopOrbit360();
+      userPitch = isPlaying ? 76 : null;
+      map.easeTo({ pitch: 76, duration: 550 });
+    });
+    document.getElementById('btnCamNorth').addEventListener('click', () => {
+      stopOrbit360();
+      userPitch = null; userZoom = null; userBearingOffset = 0;
+      map.easeTo({ bearing: 0, pitch: 54, duration: 600 });
+      showToast(T().toastCamReset);
+    });
+    document.getElementById('btnOrbitDrag').addEventListener('click', () => setOrbitDragMode(!orbitDragMode));
+    document.getElementById('btnOrbit360').addEventListener('click', () => {
+      if (isOrbiting360) stopOrbit360(); else startOrbit360();
     });
 
     document.getElementById('btnHideUI').addEventListener('click', () => document.body.classList.add('record-mode'));
