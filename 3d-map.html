@@ -235,10 +235,10 @@
     <div class="brand-card">
       <button class="btn" id="btnToggleSidebar" title="展开/收起侧边栏">☰</button>
       <div>
-        <h1>🇳🇴 2611 挪威自驾・3D 地形驾驶路线</h1>
+        <h1 id="brandTitle">🇳🇴 2611 挪威自驾・3D 地形驾驶路线</h1>
         <div class="sub" id="topSub">
-          <span>去程 711 km · 回程 583 km · 共 1,294 km</span>
-          <span class="sync-tag">Synced 10.12.26 (22:12)</span>
+          <span id="brandSubText">去程 711 km · 回程 583 km · 共 1,294 km</span>
+          <span class="sync-tag">Synced 10.12.26 (22:57)</span>
         </div>
       </div>
     </div>
@@ -268,7 +268,12 @@
         <button class="btn seg" id="btnLayerNight">🌌 极夜</button>
       </div>
 
-      <button class="btn active-toggle" id="btnToggleLabels" title="显示/隐藏地图中英地名（录制视频同步生效）">🏷️ 地名</button>
+      <button class="btn active-toggle" id="btnToggleLabels" title="显示/隐藏地图地名（录制视频同步生效）">🏷️ 地名</button>
+      <!-- Language Switcher: Chinese / English -->
+      <div class="seg-group" title="Switch Language / 切换语言">
+        <button class="btn seg active-layer" id="btnLangZh">中</button>
+        <button class="btn seg" id="btnLangEn">EN</button>
+      </div>
       <button class="btn drive" id="btnDriveSelected">🚗 播放</button>
       <button class="btn" id="btnRecord" title="录制 WebM 视频（含车辆、路线、地名）">🎥 录制</button>
       <button class="btn" id="btnHideUI" title="纯净模式 (快捷键 H / ESC)">👁️ 纯净</button>
@@ -279,15 +284,15 @@
     <!-- Point A -> Point B Single Leg Picker -->
     <div class="leg-picker">
       <div class="leg-picker-title">
-        <span>📍 点对点驾车模拟 (Point A → B)</span>
-        <span style="color:#7dd3fc;font-weight:500;">真实公路</span>
+        <span id="pickerTitle">📍 点对点驾车模拟 (Point A → B)</span>
+        <span id="pickerTag" style="color:#7dd3fc;font-weight:500;">真实公路</span>
       </div>
       <div class="pick-row">
-        <label for="selFrom">起点 A</label>
+        <label for="selFrom" id="lblFrom">起点 A</label>
         <select id="selFrom"></select>
       </div>
       <div class="pick-row">
-        <label for="selTo">终点 B</label>
+        <label for="selTo" id="lblTo">终点 B</label>
         <select id="selTo"></select>
       </div>
       <div class="pick-actions">
@@ -298,7 +303,7 @@
 
     <!-- 3D Terrain Exaggeration Slider -->
     <div class="terrain-ctrl">
-      <span>🏔️ 3D 山体起伏</span>
+      <span id="lblTerrainScale">🏔️ 3D 山体起伏</span>
       <input type="range" id="terrainScale" min="0.8" max="3.0" step="0.1" value="1.8" />
       <span id="terrainScaleVal" style="color:var(--gold);font-weight:700;min-width:30px;text-align:right;">1.8x</span>
     </div>
@@ -332,8 +337,8 @@
       <button class="btn" id="btnReset">↺ 重置</button>
     </div>
     <div class="kbd-hint">
-      <span>快捷键：Space 播放/暂停 · H 纯净 · R 重置</span>
-      <span>WebGL 全元素可录制</span>
+      <span id="kbdKeys">快捷键：Space 播放/暂停 · H 纯净 · R 重置</span>
+      <span id="kbdCap">WebGL 全元素可录制</span>
     </div>
   </section>
 
@@ -511,6 +516,7 @@
     });
 
     // State (distance-based for uniform driving speed across curves, bridges & ferries)
+    let lang = (localStorage.getItem('norway3d_lang') === 'en') ? 'en' : 'zh';
     let routeMode = 'both'; // 'A' | 'B' | 'both' | 'leg'
     let activeLegs = ROADS_DATA.legs;
     let track = flattenLegs(activeLegs);
@@ -526,6 +532,85 @@
     let camLon = null, camLat = null, camBearing = null, smoothHeading = null;
     let activePopup = null;
     let toastTimer = null;
+
+    const EN_SHORT = {
+      TOS: 'Tromsø Airport', BREN: 'Brensholmen', BOTN: 'Botnhamn',
+      A1: 'Senja', A2: 'Garsnes', A3: 'Sjøtun', A4: 'Laukvik',
+      A5: 'Kabelvåg', A6: 'Henningsvær', A7: 'Reine',
+      B1: 'Svolvær', B2: 'Liland', B3: 'Skjold', B4: 'Ersfjordbotn'
+    };
+
+    const I18N = {
+      zh: {
+        pageTitle: '2611 挪威自驾・光与景之约 | 3D 地形驾驶路线',
+        brandTitle: '🇳🇴 2611 挪威自驾・3D 地形驾驶路线',
+        brandSub: '去程 711 km · 回程 583 km · 共 1,294 km',
+        modeBoth: '🟣 往返', modeA: '🔵 去程 A', modeB: '🟢 回程 B',
+        layerTerrain: '🏔️ 地形', layerSat: '🛰️ 卫星', layerNight: '🌌 极夜',
+        labels: '🏷️ 地名', drive: '🚗 播放', pause: '⏸ 暂停', play: '▶ 播放',
+        record: '🎥 录制', stopRec: '⏹ 停止', clean: '👁️ 纯净',
+        exitClean: '退出纯净模式 (ESC)',
+        pickerTitle: '📍 点对点驾车模拟 (Point A → B)', pickerTag: '真实公路',
+        fromA: '起点 A', toB: '终点 B', driveLeg: '🚗 驾驶此路段', fitAll: '🗺️ 全览',
+        terrainScale: '🏔️ 3D 山体起伏',
+        listA: 'Route A 去程 (TOS → A7)', listB: 'Route B 回程 (A7 → TOS)',
+        listLeg: n => `选定路段 (${n} 段)`, listBoth: '往返全程 (14 路段)',
+        nextLeg: (km, dur) => `下一段 ${km} km · ${dur}`,
+        popupNext: (km, dur) => `下一段：${km} km · ${dur}`,
+        popupPrev: (km, dur) => `到达段：${km} km · ${dur}`,
+        driveFrom: '🚗 从此出发', driveTo: '🏁 驾驶到此',
+        spdSlow: '🐢 慢', spdNormal: '🚗 正常', spdFast: '⚡ 快',
+        camChase: '🎬 电影跟随', camNorth: '🧭 北向跟随', camFree: '✋ 自由视角',
+        reset: '↺ 重置',
+        kbdKeys: '快捷键：Space 播放/暂停 · H 纯净 · R 重置',
+        kbdCap: 'WebGL 全元素可录制',
+        ferryBadge: '⛴️ Ferry 渡轮', routeBadge: r => `🚗 Route ${r}`,
+        ferryPill: km => `⛴️ 渡轮 · ${km} km`,
+        routePill: (r, km, dur) => `🚗 Route ${r} · ${km} km (${dur})`,
+        seaLevel: '🌊 海平面 0 m',
+        errOrder: '终点 B 需在起点 A 之后（按行程顺序选择）',
+        toastChase: '视角切换：3D 电影旋转跟随',
+        toastNorth: '视角切换：北向平稳跟随',
+        toastFree: '视角切换：自由拖拽/缩放',
+        toastRecStart: '🎥 开始录制 3D 驾驶视频（到达终点自动保存）',
+        toastRecSaved: '✅ WebM 视频已保存（可直接拖入 CapCut Pro）'
+      },
+      en: {
+        pageTitle: '2611 Norway Road Trip | 3D Terrain Driving Map',
+        brandTitle: '🇳🇴 2611 Norway Road Trip · 3D Map',
+        brandSub: 'Route A 711 km · Route B 583 km · Total 1,294 km',
+        modeBoth: '🟣 Round Trip', modeA: '🔵 Route A', modeB: '🟢 Route B',
+        layerTerrain: '🏔️ Terrain', layerSat: '🛰️ Satellite', layerNight: '🌌 Arctic Night',
+        labels: '🏷️ Labels', drive: '🚗 Drive', pause: '⏸ Pause', play: '▶ Play',
+        record: '🎥 Record', stopRec: '⏹ Stop', clean: '👁️ Clean',
+        exitClean: 'Exit Clean Mode (ESC)',
+        pickerTitle: '📍 Point-to-Point Drive (A → B)', pickerTag: 'Real Roads',
+        fromA: 'From A', toB: 'To B', driveLeg: '🚗 Drive Leg', fitAll: '🗺️ Fit All',
+        terrainScale: '🏔️ 3D Relief',
+        listA: 'Route A Outbound (TOS → A7)', listB: 'Route B Return (A7 → TOS)',
+        listLeg: n => `Selected Leg (${n} ${n > 1 ? 'legs' : 'leg'})`, listBoth: 'Full Round Trip (14 legs)',
+        nextLeg: (km, dur) => `Next ${km} km · ${dur}`,
+        popupNext: (km, dur) => `Next leg: ${km} km · ${dur}`,
+        popupPrev: (km, dur) => `Arrival leg: ${km} km · ${dur}`,
+        driveFrom: '🚗 Drive From Here', driveTo: '🏁 Drive Here',
+        spdSlow: '🐢 Slow', spdNormal: '🚗 Normal', spdFast: '⚡ Fast',
+        camChase: '🎬 Chase Cam', camNorth: '🧭 North-Up', camFree: '✋ Free Cam',
+        reset: '↺ Reset',
+        kbdKeys: 'Keys: Space Play/Pause · H Clean · R Reset',
+        kbdCap: 'Full WebGL Capture',
+        ferryBadge: '⛴️ Ferry', routeBadge: r => `🚗 Route ${r}`,
+        ferryPill: km => `⛴️ Ferry · ${km} km`,
+        routePill: (r, km, dur) => `🚗 Route ${r} · ${km} km (${dur})`,
+        seaLevel: '🌊 Sea Level 0 m',
+        errOrder: 'Destination B must come after Start A along the trip.',
+        toastChase: 'Camera: 3D Cinematic Chase Cam',
+        toastNorth: 'Camera: North-Up Follow',
+        toastFree: 'Camera: Free Pan / Zoom',
+        toastRecStart: '🎥 Recording 3D drive video (auto-saves at end)',
+        toastRecSaved: '✅ WebM video saved (ready for CapCut Pro)'
+      }
+    };
+    function T() { return I18N[lang]; }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -582,17 +667,17 @@
       return ctx.getImageData(0, 0, s, s);
     }
 
-    function makeStopIcon(node, id, withLabel) {
+    function makeStopIcon(node, id, labelLang) {
       const isB = id.startsWith('B') && id !== 'BREN' && id !== 'BOTN';
       const isFerry = (id === 'BREN' || id === 'BOTN');
       const isAir = (id === 'TOS');
       const bg = isFerry ? '#0284c7' : isAir ? '#0f172a' : isB ? '#059669' : '#2563eb';
       const glyph = isAir ? '✈' : isFerry ? '⛴' : node.code;
+      const withLabel = Boolean(labelLang);
 
       const c = document.createElement('canvas');
       const ctx = c.getContext('2d');
-      const shortZh = node.zh.split('·')[0].trim();
-      const labelText = `${shortZh}`;
+      const labelText = labelLang === 'en' ? (EN_SHORT[id] || node.name) : node.zh.split('·')[0].trim();
       ctx.font = '700 22px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
       const textW = withLabel ? Math.ceil(ctx.measureText(labelText).width) : 0;
 
@@ -660,7 +745,8 @@
           type: 'Feature',
           properties: {
             id, idx, code: n.code, zh: n.zh, name: n.name, dates: n.dates,
-            iconLabel: `stop-lbl-${id}`,
+            iconLabelZh: `stop-lbl-zh-${id}`,
+            iconLabelEn: `stop-lbl-en-${id}`,
             iconPin: `stop-pin-${id}`
           },
           geometry: { type: 'Point', coordinates: [n.lon, n.lat] }
@@ -669,22 +755,32 @@
       return { type: 'FeatureCollection', features };
     }
 
+    function refreshStopLayerIcons() {
+      if (!map.getLayer('stops-layer')) return;
+      const prop = showLabels ? (lang === 'en' ? 'iconLabelEn' : 'iconLabelZh') : 'iconPin';
+      map.setLayoutProperty('stops-layer', 'icon-image', ['get', prop]);
+      map.setLayoutProperty('stops-layer', 'icon-anchor', showLabels ? 'bottom' : 'center');
+    }
+
     function openStopPopup(id, idx) {
       const n = ROADS_DATA.nodes[id];
       if (!n) return;
       if (activePopup) activePopup.remove();
+      const t = T();
       const nextLeg = ROADS_DATA.legs.find(l => l.from === id);
       const prevLeg = ROADS_DATA.legs.find(l => l.to === id);
       const legLine = nextLeg
-        ? `下一段：${nextLeg.km} km · ${fmtDur(nextLeg.min)}`
-        : (prevLeg ? `到达段：${prevLeg.km} km · ${fmtDur(prevLeg.min)}` : '');
+        ? t.popupNext(nextLeg.km, fmtDur(nextLeg.min))
+        : (prevLeg ? t.popupPrev(prevLeg.km, fmtDur(prevLeg.min)) : '');
+      const mainName = lang === 'en' ? n.name : n.zh;
+      const subName = lang === 'en' ? n.zh : n.name;
       const html = `
-        <div class="popup-title"><span class="badge ${id.startsWith('B') && id !== 'BREN' && id !== 'BOTN' ? 'b' : (id === 'BREN' || id === 'BOTN' ? 'ferry' : (id === 'TOS' ? 'air' : ''))}">${n.code}</span>${n.zh}</div>
-        <div class="popup-sub">${n.name} · ${n.dates}</div>
+        <div class="popup-title"><span class="badge ${id.startsWith('B') && id !== 'BREN' && id !== 'BOTN' ? 'b' : (id === 'BREN' || id === 'BOTN' ? 'ferry' : (id === 'TOS' ? 'air' : ''))}">${n.code}</span>${mainName}</div>
+        <div class="popup-sub">${subName} · ${n.dates}</div>
         ${legLine ? `<div class="popup-meta">${legLine}</div>` : ''}
         <div class="popup-actions">
-          ${idx < ORDERED_NODE_IDS.length - 1 ? `<button class="btn drive" id="popDriveFrom">🚗 从此出发</button>` : ''}
-          ${idx > 0 ? `<button class="btn" id="popDriveTo">🏁 驾驶到此</button>` : ''}
+          ${idx < ORDERED_NODE_IDS.length - 1 ? `<button class="btn drive" id="popDriveFrom">${t.driveFrom}</button>` : ''}
+          ${idx > 0 ? `<button class="btn" id="popDriveTo">${t.driveTo}</button>` : ''}
         </div>
       `;
       activePopup = new maplibregl.Popup({ offset: 22, closeOnClick: true })
@@ -755,9 +851,10 @@
       document.getElementById('btnModeB').className = 'btn seg' + (routeMode === 'B' ? ' active-b' : '');
       document.getElementById('btnModeBoth').className = 'btn seg' + (routeMode === 'both' ? ' active-both' : '');
 
-      const lbl = routeMode === 'A' ? 'Route A 去程 (TOS → A7)' :
-                  routeMode === 'B' ? 'Route B 回程 (A7 → TOS)' :
-                  routeMode === 'leg' ? `选定路段 (${activeLegs.length} 段)` : '往返全程 (14 路段)';
+      const t = T();
+      const lbl = routeMode === 'A' ? t.listA :
+                  routeMode === 'B' ? t.listB :
+                  routeMode === 'leg' ? t.listLeg(activeLegs.length) : t.listBoth;
       document.getElementById('listTitle').textContent = lbl;
       document.getElementById('listKm').textContent = `${track.totalKm.toLocaleString()} km · ${fmtDur(track.totalMin)}`;
     }
@@ -806,11 +903,12 @@
       }
 
       // Live Elevation Query (~4Hz)
+      const t = T();
       if (forceTrail || now - lastElevUpdateTs > 240) {
         lastElevUpdateTs = now;
         const elevEl = document.getElementById('teleElev');
         if (isFerry) {
-          elevEl.textContent = '🌊 海平面 0 m';
+          elevEl.textContent = t.seaLevel;
         } else if (typeof map.queryTerrainElevation === 'function') {
           const elev = map.queryTerrainElevation([lon, lat]);
           if (elev !== null && Number.isFinite(elev)) {
@@ -822,6 +920,10 @@
       // Update Top-Center Live Telemetry Pill + Bottom-Right Player HUD
       const aNode = ROADS_DATA.nodes[p0.from];
       const bNode = ROADS_DATA.nodes[p0.to];
+      const aMain = lang === 'en' ? aNode.name : aNode.zh;
+      const bMain = lang === 'en' ? bNode.name : bNode.zh;
+      const aSub = lang === 'en' ? aNode.zh : aNode.name;
+      const bSub = lang === 'en' ? bNode.zh : bNode.name;
       const fracTotal = Math.max(0, Math.min(1, geoKm / track.totalGeoKm));
       const pct = Math.round(fracTotal * 100);
       document.getElementById('scrubber').value = Math.round(fracTotal * 1000);
@@ -829,19 +931,19 @@
       document.getElementById('pStats').textContent = `${curCumKm.toFixed(1)} / ${track.totalKm} km`;
 
       const pill = document.getElementById('pPill');
-      pill.textContent = isFerry ? `⛴️ 渡轮 · ${p0.legKm} km` : `🚗 Route ${p0.route} · ${p0.legKm} km (${fmtDur(p0.legMin)})`;
+      pill.textContent = isFerry ? t.ferryPill(p0.legKm) : t.routePill(p0.route, p0.legKm, fmtDur(p0.legMin));
       pill.className = 'leg-pill' + (isFerry ? ' ferry' : (p0.route === 'B' ? ' b' : ''));
 
-      document.getElementById('pName').textContent = `${aNode.zh} → ${bNode.zh}`;
-      document.getElementById('pSub').textContent = `${aNode.name} → ${bNode.name} · ${bNode.dates}`;
+      document.getElementById('pName').textContent = `${aMain} → ${bMain}`;
+      document.getElementById('pSub').textContent = `${aSub} → ${bSub} · ${bNode.dates}`;
 
       const topTele = document.getElementById('topTelemetry');
       const teleBadge = document.getElementById('teleBadge');
       topTele.className = 'top-telemetry' + (isFerry ? ' ferry' : (p0.route === 'B' ? ' route-b' : ''));
       teleBadge.className = 'tele-badge' + (isFerry ? ' ferry' : (p0.route === 'B' ? ' b' : ''));
-      teleBadge.textContent = isFerry ? '⛴️ Ferry 渡轮' : `🚗 Route ${p0.route}`;
+      teleBadge.textContent = isFerry ? t.ferryBadge : t.routeBadge(p0.route);
       document.getElementById('teleMetric').textContent = `${p0.legKm} km · ${fmtDur(p0.legMin)}`;
-      document.getElementById('teleRoute').textContent = `${aNode.zh} → ${bNode.zh} · ${curCumKm.toFixed(1)} / ${track.totalKm} km (${pct}%)`;
+      document.getElementById('teleRoute').textContent = `${aMain} → ${bMain} · ${curCumKm.toFixed(1)} / ${track.totalKm} km (${pct}%)`;
 
       // Smooth damped camera tracking via jumpTo (Chase Cam auto-rotate OR North-Up follow)
       if (moveCam && camMode !== 'free') {
@@ -893,8 +995,8 @@
       }
       isPlaying = true;
       lastTs = performance.now();
-      document.getElementById('btnPlayPause').textContent = '⏸ 暂停';
-      document.getElementById('btnDriveSelected').textContent = '⏸ 暂停';
+      document.getElementById('btnPlayPause').textContent = T().pause;
+      document.getElementById('btnDriveSelected').textContent = T().pause;
 
       const kmPerSec = routeMode === 'leg'
         ? Math.max(4.5, track.totalGeoKm / 14)
@@ -924,24 +1026,30 @@
     function pauseDrive() {
       isPlaying = false;
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-      document.getElementById('btnPlayPause').textContent = '▶ 播放';
-      document.getElementById('btnDriveSelected').textContent = '🚗 播放';
+      document.getElementById('btnPlayPause').textContent = T().play;
+      document.getElementById('btnDriveSelected').textContent = T().drive;
     }
 
-    // Populate Point A -> Point B dropdowns & sidebar stop list
+    // Populate Point A -> Point B dropdowns & sidebar stop list (re-callable on language switch)
     function initSidebar() {
       const selFrom = document.getElementById('selFrom');
       const selTo = document.getElementById('selTo');
+      const prevFrom = selFrom.value || "0";
+      const prevTo = selTo.value || "1";
+      selFrom.innerHTML = '';
+      selTo.innerHTML = '';
       ORDERED_NODE_IDS.forEach((id, i) => {
         const n = ROADS_DATA.nodes[id];
-        const optText = `${n.code} · ${n.zh} (${n.name})`;
+        const optText = lang === 'en' ? `${n.code} · ${n.name} (${n.dates})` : `${n.code} · ${n.zh} (${n.name})`;
         if (i < ORDERED_NODE_IDS.length - 1) selFrom.add(new Option(optText, i));
         if (i > 0) selTo.add(new Option(optText, i));
       });
-      selFrom.value = "0";
-      selTo.value = "1";
+      selFrom.value = prevFrom;
+      selTo.value = prevTo;
 
+      const t = T();
       const listEl = document.getElementById('stopList');
+      listEl.innerHTML = '';
       ORDERED_NODE_IDS.forEach((id, idx) => {
         if (id === 'TOS2') return;
         const n = ROADS_DATA.nodes[id];
@@ -952,10 +1060,12 @@
         const item = document.createElement('div');
         item.className = 'stop-item';
         const nextLeg = ROADS_DATA.legs.find(l => l.from === id);
-        const legInfo = nextLeg ? `下一段 ${nextLeg.km} km · ${fmtDur(nextLeg.min)}` : '';
+        const legInfo = nextLeg ? t.nextLeg(nextLeg.km, fmtDur(nextLeg.min)) : '';
+        const mainName = lang === 'en' ? n.name : n.zh;
+        const subName = lang === 'en' ? n.zh : n.name;
         item.innerHTML = `
-          <div class="stop-top"><span class="badge ${cls}">${n.code}</span><span class="stop-name">${n.zh}</span></div>
-          <div class="stop-meta"><span>${n.name} (${n.dates})</span><span style="color:#7dd3fc;">${legInfo}</span></div>
+          <div class="stop-top"><span class="badge ${cls}">${n.code}</span><span class="stop-name">${mainName}</span></div>
+          <div class="stop-meta"><span>${subName} (${n.dates})</span><span style="color:#7dd3fc;">${legInfo}</span></div>
         `;
         item.addEventListener('click', () => {
           pauseDrive();
@@ -972,6 +1082,56 @@
       });
     }
 
+    function applyLanguage(newLang) {
+      lang = newLang === 'en' ? 'en' : 'zh';
+      localStorage.setItem('norway3d_lang', lang);
+      document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+      const t = T();
+
+      document.title = t.pageTitle;
+      document.getElementById('brandTitle').textContent = t.brandTitle;
+      document.getElementById('brandSubText').textContent = t.brandSub;
+      document.getElementById('btnModeBoth').textContent = t.modeBoth;
+      document.getElementById('btnModeA').textContent = t.modeA;
+      document.getElementById('btnModeB').textContent = t.modeB;
+      document.getElementById('btnLayerTerrain').textContent = t.layerTerrain;
+      document.getElementById('btnLayerSat').textContent = t.layerSat;
+      document.getElementById('btnLayerNight').textContent = t.layerNight;
+      document.getElementById('btnToggleLabels').textContent = t.labels;
+      document.getElementById('btnDriveSelected').textContent = isPlaying ? t.pause : t.drive;
+      document.getElementById('btnRecord').textContent = (recorder && recorder.state === 'recording') ? t.stopRec : t.record;
+      document.getElementById('btnHideUI').textContent = t.clean;
+      document.getElementById('btnExitRecord').textContent = t.exitClean;
+
+      document.getElementById('pickerTitle').textContent = t.pickerTitle;
+      document.getElementById('pickerTag').textContent = t.pickerTag;
+      document.getElementById('lblFrom').textContent = t.fromA;
+      document.getElementById('lblTo').textContent = t.toB;
+      document.getElementById('btnDriveLeg').textContent = t.driveLeg;
+      document.getElementById('btnFitRoute').textContent = t.fitAll;
+      document.getElementById('lblTerrainScale').textContent = t.terrainScale;
+
+      document.getElementById('btnPlayPause').textContent = isPlaying ? t.pause : t.play;
+      document.getElementById('btnSpdSlow').textContent = t.spdSlow;
+      document.getElementById('btnSpdNormal').textContent = t.spdNormal;
+      document.getElementById('btnSpdFast').textContent = t.spdFast;
+      document.getElementById('btnFollow').textContent = camMode === 'chase' ? t.camChase : (camMode === 'north' ? t.camNorth : t.camFree);
+      document.getElementById('btnReset').textContent = t.reset;
+      document.getElementById('kbdKeys').textContent = t.kbdKeys;
+      document.getElementById('kbdCap').textContent = t.kbdCap;
+
+      document.getElementById('btnLangZh').classList.toggle('active-layer', lang === 'zh');
+      document.getElementById('btnLangEn').classList.toggle('active-layer', lang === 'en');
+
+      initSidebar();
+      if (map.loaded()) {
+        updateRouteVisibility();
+        refreshStopLayerIcons();
+        renderCarAtGeoKm(drivenGeoKm, 0.016, false, true);
+      }
+      if (activePopup) activePopup.remove();
+    }
+
     map.on('load', () => {
       map.setTerrain({ source: 'terrainDem', exaggeration: 1.8 });
 
@@ -983,8 +1143,9 @@
       ORDERED_NODE_IDS.forEach(id => {
         if (id === 'TOS2') return;
         const n = ROADS_DATA.nodes[id];
-        map.addImage(`stop-lbl-${id}`, makeStopIcon(n, id, true), { pixelRatio: 2 });
-        map.addImage(`stop-pin-${id}`, makeStopIcon(n, id, false), { pixelRatio: 2 });
+        map.addImage(`stop-lbl-zh-${id}`, makeStopIcon(n, id, 'zh'), { pixelRatio: 2 });
+        map.addImage(`stop-lbl-en-${id}`, makeStopIcon(n, id, 'en'), { pixelRatio: 2 });
+        map.addImage(`stop-pin-${id}`, makeStopIcon(n, id, null), { pixelRatio: 2 });
       });
 
       // Route A (Outbound: Royal Blue casing + bright blue core, dashed cyan for Ferry)
@@ -1015,7 +1176,7 @@
         type: 'symbol',
         source: 'stops-src',
         layout: {
-          'icon-image': ['get', 'iconLabel'],
+          'icon-image': ['get', lang === 'en' ? 'iconLabelEn' : 'iconLabelZh'],
           'icon-anchor': 'bottom',
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
@@ -1062,7 +1223,7 @@
         openStopPopup(props.id, Number(props.idx));
       });
 
-      initSidebar();
+      applyLanguage(lang);
       setRouteMode('both', null, true);
     });
 
@@ -1111,12 +1272,12 @@
       document.getElementById('sidebar').classList.toggle('collapsed');
     });
 
+    document.getElementById('btnLangZh').addEventListener('click', () => applyLanguage('zh'));
+    document.getElementById('btnLangEn').addEventListener('click', () => applyLanguage('en'));
+
     document.getElementById('btnToggleLabels').addEventListener('click', () => {
       showLabels = !showLabels;
-      if (map.getLayer('stops-layer')) {
-        map.setLayoutProperty('stops-layer', 'icon-image', ['get', showLabels ? 'iconLabel' : 'iconPin']);
-        map.setLayoutProperty('stops-layer', 'icon-anchor', showLabels ? 'bottom' : 'center');
-      }
+      refreshStopLayerIcons();
       document.getElementById('btnToggleLabels').classList.toggle('active-toggle', showLabels);
     });
 
@@ -1130,7 +1291,7 @@
       let iFrom = parseInt(document.getElementById('selFrom').value, 10);
       let iTo = parseInt(document.getElementById('selTo').value, 10);
       if (iTo <= iFrom) {
-        showToast('终点 B 需在起点 A 之后（按行程顺序选择）');
+        showToast(T().errOrder);
         return;
       }
       const sliceLegs = ROADS_DATA.legs.slice(iFrom, iTo);
@@ -1163,22 +1324,23 @@
     // Cycle Camera Follow Mode: Chase (auto-rotate) -> North-Up -> Free
     document.getElementById('btnFollow').addEventListener('click', () => {
       const btn = document.getElementById('btnFollow');
+      const t = T();
       if (camMode === 'chase') {
         camMode = 'north';
-        btn.textContent = '🧭 北向跟随';
+        btn.textContent = t.camNorth;
         btn.classList.add('active-toggle');
-        showToast('视角切换：北向平稳跟随');
+        showToast(t.toastNorth);
       } else if (camMode === 'north') {
         camMode = 'free';
-        btn.textContent = '✋ 自由视角';
+        btn.textContent = t.camFree;
         btn.classList.remove('active-toggle');
-        showToast('视角切换：自由拖拽/缩放');
+        showToast(t.toastFree);
       } else {
         camMode = 'chase';
         camBearing = map.getBearing();
-        btn.textContent = '🎬 电影跟随';
+        btn.textContent = t.camChase;
         btn.classList.add('active-toggle');
-        showToast('视角切换：3D 电影旋转跟随');
+        showToast(t.toastChase);
       }
     });
 
@@ -1209,7 +1371,7 @@
       }
       pauseDrive();
       btn.classList.remove('recording');
-      btn.textContent = '🎥 录制';
+      btn.textContent = T().record;
       document.body.classList.remove('record-mode');
     }
 
@@ -1232,7 +1394,7 @@
         a.href = url;
         a.download = `Norway_3D_Drive_${routeMode}_${new Date().toISOString().slice(0,10)}.webm`;
         a.click();
-        showToast('✅ WebM 视频已保存（可直接拖入 CapCut Pro）');
+        showToast(T().toastRecSaved);
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       };
       document.body.classList.add('record-mode');
@@ -1241,8 +1403,8 @@
       renderCarAtGeoKm(0, 0.016, false, true);
       recorder.start();
       btn.classList.add('recording');
-      btn.textContent = '⏹ 停止';
-      showToast('🎥 开始录制 3D 驾驶视频（到达终点自动保存）');
+      btn.textContent = T().stopRec;
+      showToast(T().toastRecStart);
       startDrive();
     });
 
