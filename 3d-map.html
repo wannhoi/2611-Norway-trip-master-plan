@@ -238,7 +238,7 @@
         <h1 id="brandTitle">🇳🇴 2611 挪威自驾・3D 地形驾驶路线</h1>
         <div class="sub" id="topSub">
           <span id="brandSubText">去程 711 km · 回程 583 km · 共 1,294 km</span>
-          <span class="sync-tag">Synced 10.12.26 (22:57)</span>
+          <span class="sync-tag">Synced 10.12.26 (23:02)</span>
         </div>
       </div>
     </div>
@@ -329,7 +329,7 @@
     <div class="player-btns">
       <button class="btn drive" id="btnPlayPause">▶ 播放</button>
       <div class="speed-group" title="驾驶速度控制">
-        <button class="btn" id="btnSpdSlow">🐢 慢</button>
+        <button class="btn" id="btnSpdSlow">🎬 电影</button>
         <button class="btn active-spd" id="btnSpdNormal">🚗 正常</button>
         <button class="btn" id="btnSpdFast">⚡ 快</button>
       </div>
@@ -416,9 +416,10 @@
       const frac = Math.max(0, Math.min(1, (geoKm - p0.geoKm) / span));
       const lon = p0.lon + (p1.lon - p0.lon) * frac;
       const lat = p0.lat + (p1.lat - p0.lat) * frac;
-      // Smooth look-ahead (~0.6 km) for stable heading arrow
+      // Smooth look-ahead (~1.1 km in Cinematic mode, ~0.6 km normal) for silky fjord bends
       let lk = hi;
-      while (lk < last && pts[lk].geoKm - geoKm < 0.6) lk++;
+      const lookAheadKm = (typeof speedMult !== 'undefined' && speedMult <= 0.3) ? 1.15 : 0.6;
+      while (lk < last && pts[lk].geoKm - geoKm < lookAheadKm) lk++;
       const heading = bearingBetween({ lon, lat }, pts[lk]);
       const cumKm = p0.cumKm + (p1.cumKm - p0.cumKm) * frac;
       return { idx: lo, lon, lat, pt: p0, cumKm, heading };
@@ -559,7 +560,7 @@
         popupNext: (km, dur) => `下一段：${km} km · ${dur}`,
         popupPrev: (km, dur) => `到达段：${km} km · ${dur}`,
         driveFrom: '🚗 从此出发', driveTo: '🏁 驾驶到此',
-        spdSlow: '🐢 慢', spdNormal: '🚗 正常', spdFast: '⚡ 快',
+        spdSlow: '🎬 电影', spdNormal: '🚗 正常', spdFast: '⚡ 快',
         camChase: '🎬 电影跟随', camNorth: '🧭 北向跟随', camFree: '✋ 自由视角',
         reset: '↺ 重置',
         kbdKeys: '快捷键：Space 播放/暂停 · H 纯净 · R 重置',
@@ -593,7 +594,7 @@
         popupNext: (km, dur) => `Next leg: ${km} km · ${dur}`,
         popupPrev: (km, dur) => `Arrival leg: ${km} km · ${dur}`,
         driveFrom: '🚗 Drive From Here', driveTo: '🏁 Drive Here',
-        spdSlow: '🐢 Slow', spdNormal: '🚗 Normal', spdFast: '⚡ Fast',
+        spdSlow: '🎬 Cinematic', spdNormal: '🚗 Normal', spdFast: '⚡ Fast',
         camChase: '🎬 Chase Cam', camNorth: '🧭 North-Up', camFree: '✋ Free Cam',
         reset: '↺ Reset',
         kbdKeys: 'Keys: Space Play/Pause · H Clean · R Reset',
@@ -865,10 +866,12 @@
       const { idx, lon, lat, pt: p0, heading } = s;
       const curCumKm = s.cumKm !== undefined ? s.cumKm : p0.cumKm;
 
-      // Smooth angular interpolation for heading arrow (zero jitter on tight hairpins)
+      const isCinematic = speedMult <= 0.3;
+
+      // Smooth angular interpolation for heading arrow (extra-silky gimbal feel in Cinematic mode)
       if (smoothHeading === null) smoothHeading = heading;
       let diff = ((heading - smoothHeading + 540) % 360) - 180;
-      smoothHeading = (smoothHeading + diff * Math.min(1, dt * 8.5) + 360) % 360;
+      smoothHeading = (smoothHeading + diff * Math.min(1, dt * (isCinematic ? 4.5 : 8.5)) + 360) % 360;
 
       const isFerry = p0.mode === 'ferry';
       const iconId = isFerry ? 'veh-ferry' : (p0.route === 'B' ? 'veh-car-b' : 'veh-car-a');
@@ -886,9 +889,10 @@
         map.setPaintProperty('car-halo-layer', 'circle-color', isFerry ? '#0ea5e9' : (p0.route === 'B' ? '#34d399' : '#38bdf8'));
       }
 
-      // Throttle & decimate trail updates (~15Hz) so WebGL stays buttery 60fps
+      // Throttle & decimate trail updates (30Hz in Cinematic mode for glass-smooth trail growth)
       const now = performance.now();
-      if ((forceTrail || now - lastTrailUpdateTs > 65) && map.getSource('driven-trail')) {
+      const trailInterval = isCinematic ? 33 : 65;
+      if ((forceTrail || now - lastTrailUpdateTs > trailInterval) && map.getSource('driven-trail')) {
         lastTrailUpdateTs = now;
         const step = idx > 800 ? 4 : (idx > 300 ? 2 : 1);
         const trailCoords = [];
@@ -945,25 +949,27 @@
       document.getElementById('teleMetric').textContent = `${p0.legKm} km · ${fmtDur(p0.legMin)}`;
       document.getElementById('teleRoute').textContent = `${aMain} → ${bMain} · ${curCumKm.toFixed(1)} / ${track.totalKm} km (${pct}%)`;
 
-      // Smooth damped camera tracking via jumpTo (Chase Cam auto-rotate OR North-Up follow)
+      // Smooth damped camera tracking via jumpTo (ultra-silky DJI gimbal feel in Cinematic mode!)
       if (moveCam && camMode !== 'free') {
         if (camLon === null) { camLon = lon; camLat = lat; camBearing = map.getBearing(); }
-        const alpha = 1 - Math.exp(-dt * 5.0);
+        const posRate = isCinematic ? 2.6 : 5.0;
+        const alpha = 1 - Math.exp(-dt * posRate);
         camLon += (lon - camLon) * alpha;
         camLat += (lat - camLat) * alpha;
-        const targetZoom = routeMode === 'leg' ? 10.4 : 9.4;
-        const targetPitch = camMode === 'chase' ? 63 : 56;
+        const targetZoom = (routeMode === 'leg' ? 10.4 : 9.4) + (isCinematic ? 0.55 : 0);
+        const targetPitch = camMode === 'chase' ? (isCinematic ? 67 : 63) : (isCinematic ? 60 : 56);
+        const zpRate = isCinematic ? 1.4 : 2.4;
         const curZ = map.getZoom();
-        const nextZ = curZ + (targetZoom - curZ) * Math.min(1, dt * 2.4);
+        const nextZ = curZ + (targetZoom - curZ) * (1 - Math.exp(-dt * zpRate));
         const curP = map.getPitch();
-        const nextP = curP + (targetPitch - curP) * Math.min(1, dt * 2.4);
+        const nextP = curP + (targetPitch - curP) * (1 - Math.exp(-dt * zpRate));
 
         let nextB = map.getBearing();
         if (camMode === 'chase') {
           if (camBearing === null) camBearing = nextB;
-          // Gentle damped bearing following car heading (gives dramatic sweeping fjord views without motion sickness)
+          const bRate = isCinematic ? 0.62 : 1.15;
           const bDiff = ((smoothHeading - camBearing + 540) % 360) - 180;
-          camBearing = (camBearing + bDiff * (1 - Math.exp(-dt * 1.15)) + 360) % 360;
+          camBearing = (camBearing + bDiff * (1 - Math.exp(-dt * bRate)) + 360) % 360;
           nextB = camBearing;
         }
         map.jumpTo({ center: [camLon, camLat], zoom: nextZ, pitch: nextP, bearing: nextB });
@@ -1317,7 +1323,7 @@
         document.getElementById(id).classList.toggle('active-spd', id === activeId);
       });
     }
-    document.getElementById('btnSpdSlow').addEventListener('click', () => setSpeed(0.45, 'btnSpdSlow'));
+    document.getElementById('btnSpdSlow').addEventListener('click', () => setSpeed(0.25, 'btnSpdSlow'));
     document.getElementById('btnSpdNormal').addEventListener('click', () => setSpeed(1.0, 'btnSpdNormal'));
     document.getElementById('btnSpdFast').addEventListener('click', () => setSpeed(2.4, 'btnSpdFast'));
 
