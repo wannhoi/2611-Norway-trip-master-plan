@@ -53,6 +53,7 @@ This repository (`wannhoi/2611-Norway-trip-master-plan`) is a **joint-venture wo
 
 > Format: `- **DD.MM.YY (HH:MM) · [Claude | Antigravity] · \`<commit>\`** — Summary of changes. **Next / Open:** ...`
 
+- **15.12.26 (10:52) · [Claude] · `main`** — Joined as co-maintainer per the handoff protocol above: cloned the repo, read `CLAUDE.md` in full, and confirmed the mandatory project rules (visible sync timestamp, header privacy, public-repo security, immediate push, bilingual/visual polish). No code changes yet. **Next / Open:** Ready for joint updates from either Claude or Antigravity; will pull `main` and re-read this log before any future edit.
 - **15.12.26 (10:42) · [Antigravity] · `main`** — Created `CLAUDE.md` and updated `README.md` as the shared Claude ↔ Antigravity handoff protocol; synced latest `3d-map.html` (V3 + Gimbal), `index.html`, `car.json`, `expenses.json`, and `CLAUDE.md` snapshots to Google Drive `Index file - latest`. **Next / Open:** Ready for joint updates from either Claude or Antigravity; future changes to `3d-map.html` or `index.html` should append here after pushing to `main`.
 - **10.12.26 · [Antigravity] · `7773144`** — Added 3D Camera Gimbal pad, Left-Drag Mouse Orbit, live mouse override during driving, and 360° Scenic Orbit at stops in `3d-map.html`.
 - **10.12.26 · [Antigravity] · `60f4714`** — Renamed Slow to Cinematic (`0.25x`) with gimbal-like camera damping, deeper 3D pitch, and 30Hz trail smoothing.
